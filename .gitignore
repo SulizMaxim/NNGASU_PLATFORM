@@ -6,3 +6,5 @@ server/.env
 .DS_Store
 server/uploads/*
 !server/uploads/.gitkeep
+nngasu-backup*.sql
+server/backups/

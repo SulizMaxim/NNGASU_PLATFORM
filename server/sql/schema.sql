@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash VARCHAR(255) NOT NULL,
   role ENUM('student','teacher','admin') NOT NULL,
   status ENUM('active','pending','rejected','blocked') NOT NULL DEFAULT 'active',
+  email_verified_at DATETIME NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_users_role_status (role, status)
@@ -98,6 +99,7 @@ CREATE TABLE IF NOT EXISTS schedule_entries (
   starts_at TIME NOT NULL,
   ends_at TIME NOT NULL,
   room VARCHAR(80),
+  lesson_type ENUM('lecture','practice','lab') NOT NULL DEFAULT 'lecture',
   valid_from DATE,
   valid_until DATE,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -157,6 +159,7 @@ CREATE TABLE IF NOT EXISTS submission_files (
   storage_name VARCHAR(255) NOT NULL,
   mime_type VARCHAR(120) NOT NULL,
   size_bytes BIGINT UNSIGNED NOT NULL,
+  attempt_number INT UNSIGNED NOT NULL DEFAULT 1,
   uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_submission_file FOREIGN KEY (submission_id) REFERENCES submissions(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
@@ -187,6 +190,7 @@ CREATE TABLE IF NOT EXISTS chats (
   group_id BIGINT UNSIGNED,
   created_by BIGINT UNSIGNED NOT NULL,
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_chat_group (chat_type, group_id),
   CONSTRAINT fk_chat_group FOREIGN KEY (group_id) REFERENCES study_groups(id) ON DELETE SET NULL,
   CONSTRAINT fk_chat_creator FOREIGN KEY (created_by) REFERENCES users(id)
 ) ENGINE=InnoDB;
@@ -205,6 +209,7 @@ CREATE TABLE IF NOT EXISTS messages (
   body TEXT NOT NULL,
   sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   edited_at DATETIME,
+  deleted_at DATETIME NULL,
   CONSTRAINT fk_message_chat FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE,
   CONSTRAINT fk_message_sender FOREIGN KEY (sender_id) REFERENCES users(id),
   INDEX idx_messages_chat_sent (chat_id, sent_at)
@@ -249,4 +254,48 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_audit_actor FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_audit_created (created_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS journal_grades (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  assignment_id BIGINT UNSIGNED NOT NULL,
+  student_id BIGINT UNSIGNED NOT NULL,
+  lesson_date DATE NOT NULL,
+  grade_value ENUM('2','3','4','5','pass','fail') NOT NULL,
+  comment TEXT,
+  graded_by BIGINT UNSIGNED,
+  graded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_journal_assignment FOREIGN KEY (assignment_id) REFERENCES teaching_assignments(id) ON DELETE CASCADE,
+  CONSTRAINT fk_journal_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_journal_teacher FOREIGN KEY (graded_by) REFERENCES users(id) ON DELETE SET NULL,
+  UNIQUE KEY uq_journal_cell (assignment_id, student_id, lesson_date),
+  INDEX idx_journal_student (student_id, lesson_date)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS grade_history (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  source ENUM('homework','journal') NOT NULL,
+  ref_id BIGINT UNSIGNED NOT NULL,
+  student_id BIGINT UNSIGNED NOT NULL,
+  old_value VARCHAR(10),
+  new_value VARCHAR(10),
+  comment TEXT,
+  changed_by BIGINT UNSIGNED,
+  changed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_gh_student FOREIGN KEY (student_id) REFERENCES users(id) ON DELETE CASCADE,
+  CONSTRAINT fk_gh_user FOREIGN KEY (changed_by) REFERENCES users(id) ON DELETE SET NULL,
+  INDEX idx_gh_ref (source, ref_id)
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  purpose ENUM('verify_email','reset_password') NOT NULL,
+  token_hash CHAR(64) NOT NULL UNIQUE,
+  expires_at DATETIME NOT NULL,
+  used_at DATETIME NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_auth_token_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  name VARCHAR(120) PRIMARY KEY,
+  applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;

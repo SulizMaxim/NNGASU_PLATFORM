@@ -11,7 +11,10 @@
     "dev:server": "npm --workspace server run dev",
     "dev:client": "npm --workspace client run dev",
     "build": "npm --workspace client run build",
-    "seed": "npm --workspace server run seed"
+    "seed": "npm --workspace server run seed",
+    "migrate": "npm --workspace server run migrate",
+    "test": "npm --workspace server run test",
+    "backup": "npm --workspace server run backup"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

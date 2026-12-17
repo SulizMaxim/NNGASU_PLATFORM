@@ -12,7 +12,7 @@ function Stop-WithMessage([string]$Message) {
 Write-Host '=== ННГАСУ: подготовка и запуск ===' -ForegroundColor Cyan
 
 $node = Get-Command node -ErrorAction SilentlyContinue
-$npm = Get-Command npm -ErrorAction SilentlyContinue
+$npm = Get-Command npm.cmd -ErrorAction SilentlyContinue
 if (-not $node -or -not $npm) {
   Stop-WithMessage 'Node.js не найден. Установите Node.js версии 20 или новее с https://nodejs.org/ , затем перезапустите этот файл.'
 }
@@ -47,18 +47,21 @@ if ($envText -match 'replace_me|replace_with_a_long_random_secret_at_least_32_ch
 
 if (-not (Test-Path (Join-Path $ProjectRoot 'node_modules'))) {
   Write-Host 'Устанавливаю npm-зависимости. Требуется подключение к интернету...' -ForegroundColor Cyan
-  & npm install
+  & npm.cmd install
   if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'npm install завершился с ошибкой. Проверьте интернет и сообщения npm выше.' }
 } else {
   Write-Host 'node_modules уже существует; повторная установка пропущена.'
 }
 
 Write-Host ''
-Write-Host 'Перед первым запуском убедитесь, что MySQL запущен и выполнен файл server\sql\schema.sql.' -ForegroundColor Yellow
-Write-Host 'Если таблицы ещё не созданы, остановите запуск Ctrl+C, выполните schema.sql в MySQL и запустите этот файл снова.'
-$seed = Read-Host 'Запустить npm run seed для создания демо-данных? (Д/Н)'
+Write-Host 'Применяю миграции базы данных (безопасно для существующей базы)...' -ForegroundColor Cyan
+& npm.cmd run migrate
+if ($LASTEXITCODE -ne 0) { Stop-WithMessage 'Не удалось применить миграции. Проверьте MySQL, server\.env и что выполнен server\sql\schema.sql для новой базы.' }
+Write-Host 'Проверьте, что служба MySQL запущена и server\.env подключается к нужной базе.' -ForegroundColor Yellow
+Write-Host 'Для существующей базы НЕ запускайте schema.sql повторно: это может повредить текущую структуру или данные.' -ForegroundColor Yellow
+$seed = Read-Host 'Запустить npm run seed для создания демо-данных? Для существующей базы рекомендуется Н (Д/Н)'
 if ($seed -match '^(д|да|y|yes)$') {
-  & npm run seed
+  & npm.cmd run seed
   if ($LASTEXITCODE -ne 0) {
     Write-Host 'Не удалось создать демо-данные. Проверьте MySQL и параметры server\.env.' -ForegroundColor Red
     Read-Host 'Нажмите Enter для выхода'
@@ -70,7 +73,7 @@ Write-Host ''
 Write-Host 'Запускаю сервер и интерфейс. Не закрывайте это окно.' -ForegroundColor Green
 Write-Host 'После запуска откройте http://localhost:5173' -ForegroundColor Green
 Write-Host 'Для остановки нажмите Ctrl+C.'
-& npm run dev
+& npm.cmd run dev
 $rc = $LASTEXITCODE
 if ($rc -ne 0) {
   Write-Host "Приложение завершилось с кодом $rc." -ForegroundColor Red

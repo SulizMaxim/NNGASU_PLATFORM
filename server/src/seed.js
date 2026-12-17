@@ -1,11 +1,17 @@
 import bcrypt from 'bcryptjs';
 import 'dotenv/config';
 import { pool } from './db.js';
+import { syncAll } from './lib/chats.js';
+
+if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_SEED !== 'true') {
+  console.error('Демо-данные запрещены в production. Для создания администратора используйте: npm run create-admin');
+  process.exit(1);
+}
 
 const demoUsers = [
-  { fullName: 'Администратор ННГАСУ', email: 'admin@nngasu.local', password: 'AdminDemo2026!', role: 'admin' },
-  { fullName: 'Иванов Иван Иванович', email: 'teacher@nngasu.local', password: 'TeacherDemo2026!', role: 'teacher' },
-  { fullName: 'Петров Пётр Петрович', email: 'student@nngasu.local', password: 'StudentDemo2026!', role: 'student' }
+  { fullName: 'Администратор ННГАСУ', email: 'admin@nngasu.local', password: process.env.SEED_ADMIN_PASSWORD || 'AdminDemo2026!', role: 'admin' },
+  { fullName: 'Иванов Иван Иванович', email: 'teacher@nngasu.local', password: process.env.SEED_TEACHER_PASSWORD || 'TeacherDemo2026!', role: 'teacher' },
+  { fullName: 'Петров Пётр Петрович', email: 'student@nngasu.local', password: process.env.SEED_STUDENT_PASSWORD || 'StudentDemo2026!', role: 'student' }
 ];
 
 try {
@@ -15,9 +21,9 @@ try {
     let userId;
     if (existing.length) {
       userId = existing[0].id;
-      await pool.execute("UPDATE users SET full_name=?,password_hash=?,role=?,status='active' WHERE id=?", [demo.fullName, passwordHash, demo.role, userId]);
+      await pool.execute("UPDATE users SET full_name=?,password_hash=?,role=?,status='active',email_verified_at=COALESCE(email_verified_at,NOW()) WHERE id=?", [demo.fullName, passwordHash, demo.role, userId]);
     } else {
-      const [result] = await pool.execute("INSERT INTO users (full_name,email,password_hash,role,status) VALUES (?,?,?,?,'active')", [demo.fullName, demo.email, passwordHash, demo.role]);
+      const [result] = await pool.execute("INSERT INTO users (full_name,email,password_hash,role,status,email_verified_at) VALUES (?,?,?,?,'active',NOW())", [demo.fullName, demo.email, passwordHash, demo.role]);
       userId = result.insertId;
     }
     if (demo.role === 'teacher') {
@@ -54,12 +60,10 @@ try {
   if (!scheduleExisting) await pool.execute("INSERT INTO schedule_entries(subject_id,teacher_id,group_id,weekday,week_type,starts_at,ends_at,room) VALUES(?,?,?,1,'both','09:00','10:30','А-301')",[subjectId,teacherRow.id,groupId]);
   const [[homeworkExisting]] = await pool.execute("SELECT id FROM homework WHERE assignment_id=? AND title='Составить тест-кейсы для формы входа'",[assignmentId]);
   if (!homeworkExisting) await pool.execute("INSERT INTO homework(assignment_id,title,description,deadline_at,created_by) VALUES(?, 'Составить тест-кейсы для формы входа', 'Подготовьте позитивные и негативные проверки авторизации. Укажите предусловия, шаги и ожидаемый результат.', DATE_ADD(NOW(), INTERVAL 7 DAY), ?)",[assignmentId,teacherRow.id]);
-  const [[chatExisting]] = await pool.execute("SELECT id FROM chats WHERE title='Группа ИСТ-21' AND group_id=?",[groupId]);
-  let chatId = chatExisting?.id;
-  if (!chatId) { const [r] = await pool.execute("INSERT INTO chats(chat_type,title,group_id,created_by) VALUES('group','Группа ИСТ-21',?,?)",[groupId,teacherRow.id]); chatId = r.insertId; }
-  await pool.execute('INSERT IGNORE INTO chat_members(chat_id,user_id) VALUES(?,?),(?,?)',[chatId,teacherRow.id,chatId,studentRow.id]);
-  const [[messageExisting]] = await pool.execute('SELECT id FROM messages WHERE chat_id=? LIMIT 1',[chatId]);
-  if (!messageExisting) await pool.execute("INSERT INTO messages(chat_id,sender_id,body) VALUES(?,?,'Добро пожаловать в учебный чат группы ИСТ-21!')",[chatId,teacherRow.id]);
+  await syncAll(teacherRow.id);
+  const [[chat]] = await pool.execute("SELECT id FROM chats WHERE chat_type='group' AND group_id=?",[groupId]);
+  const [[messageExisting]] = await pool.execute('SELECT id FROM messages WHERE chat_id=? LIMIT 1',[chat.id]);
+  if (!messageExisting) await pool.execute("INSERT INTO messages(chat_id,sender_id,body) VALUES(?,?,'Добро пожаловать в учебный чат группы ИСТ-21!')",[chat.id,teacherRow.id]);
 
   console.log('Демонстрационные аккаунты и учебные данные готовы.');
 } catch (error) {

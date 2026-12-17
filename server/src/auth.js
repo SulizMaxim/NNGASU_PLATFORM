@@ -1,25 +1,27 @@
+import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
-import 'dotenv/config';
+import { config } from './config.js';
+import { pool } from './db.js';
 
-const secret = process.env.JWT_SECRET;
-if (!secret || secret.length < 32) {
-  throw new Error('JWT_SECRET must be set in server/.env and contain at least 32 characters.');
-}
+export const pwVersion = (hash) => crypto.createHash('sha256').update(hash).digest('hex').slice(0, 12);
 
 export function signToken(user) {
-  return jwt.sign({ sub: String(user.id), role: user.role }, secret, { expiresIn: '8h' });
+  return jwt.sign({ sub: String(user.id), role: user.role, pv: pwVersion(user.password_hash) }, config.jwtSecret, { expiresIn: '8h' });
 }
 
-export function requireAuth(req, res, next) {
+export async function requireAuth(req, res, next) {
   const token = req.cookies?.nngasu_session;
   if (!token) return res.status(401).json({ error: 'Требуется авторизация' });
+  let payload;
+  try { payload = jwt.verify(token, config.jwtSecret); }
+  catch { return res.status(401).json({ error: 'Сессия истекла. Войдите снова.' }); }
   try {
-    const payload = jwt.verify(token, secret);
-    req.auth = { userId: Number(payload.sub), role: payload.role };
+    const [rows] = await pool.execute('SELECT id,role,status,password_hash FROM users WHERE id=?', [Number(payload.sub)]);
+    const u = rows[0];
+    if (!u || u.status !== 'active' || pwVersion(u.password_hash) !== payload.pv) return res.status(401).json({ error: 'Сессия недействительна. Войдите снова.' });
+    req.auth = { userId: Number(u.id), role: u.role };
     next();
-  } catch {
-    return res.status(401).json({ error: 'Сессия истекла. Войдите снова.' });
-  }
+  } catch (e) { next(e); }
 }
 
 export function requireRole(...roles) {
